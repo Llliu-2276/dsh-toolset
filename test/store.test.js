@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -131,6 +131,26 @@ test("ownerOf reports global, workbench and unclassified", () => {
   assert.equal(store.ownerOf("pwsh").kind, "global");
   assert.deepEqual(store.ownerOf("office_open"), { kind: "bench", id: bench.id, name: "办公" });
   assert.equal(store.ownerOf("unknown").kind, "unclassified");
+});
+
+test("an edited file is picked up and survives the next write", () => {
+  const { store, file } = createStore();
+  store.create("办公");
+
+  /* The file is a documented single source of truth: an external editor may
+     replace it while the plugin runs. */
+  const document = JSON.parse(readFileSync(file, "utf8"));
+  document.benches[0].name = "办公与写作";
+  writeFileSync(file, JSON.stringify(document, null, 2), "utf8");
+
+  assert.equal(store.list().benches[0].name, "办公与写作");
+
+  store.create("第二个");
+  const after = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(
+    after.benches.map((bench) => bench.name),
+    ["办公与写作", "第二个"],
+  );
 });
 
 test("a degraded file blocks every write", () => {

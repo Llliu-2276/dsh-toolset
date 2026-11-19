@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -147,6 +147,21 @@ export function loadConfig(file, logger) {
     return { config: defaultConfig(), degraded: true, error };
   }
   return { config: result.config, degraded: false, missing: false };
+}
+
+/**
+ * A cheap identity for the configuration file. Every write we make replaces the
+ * file, so a changed stamp means somebody else (an editor, another process)
+ * touched it and the in-memory copy is stale.
+ * @param file - configuration path.
+ */
+export function configStamp(file) {
+  try {
+    const info = statSync(file);
+    return `${info.mtimeMs}:${info.size}`;
+  } catch {
+    return "missing";
+  }
 }
 
 /**

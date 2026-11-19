@@ -66,6 +66,8 @@ window.__ModuleLoader__.load({
         "tool.inGlobal": "已在全局",
         "tool.locked": "已在全局工作台，不能再放进普通工作台",
         "tool.descriptionEmpty": "没有介绍。",
+        "tool.stale": "已失效",
+        "tool.staleDesc": "提供这个工具的插件已经不在运行；点一下从工作台里清掉。",
         "source.builtin": "内置",
         "source.mcp": "MCP · {server}",
         "source.plugin": "插件 · {name}",
@@ -116,6 +118,8 @@ window.__ModuleLoader__.load({
         "tool.inGlobal": "Global",
         "tool.locked": "In the global workbench, so it cannot join a regular one",
         "tool.descriptionEmpty": "No description.",
+        "tool.stale": "Missing",
+        "tool.staleDesc": "The plugin that provided this tool is not running; click to drop it from the workbench.",
         "source.builtin": "Built-in",
         "source.mcp": "MCP · {server}",
         "source.plugin": "Plugin · {name}",
@@ -254,6 +258,10 @@ window.__ModuleLoader__.load({
   border-radius:50%;border:1px solid var(--dsw-alias-border-l3);color:transparent;}
 .dswb-toolCard[data-selected="true"] .dswb-check{border-color:var(--dsw-alias-state-business-primary);
   background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-bg-base);}
+.dswb-toolCard[data-stale="true"]{border-style:dashed;cursor:pointer;}
+.dswb-toolCard[data-stale="true"] .dswb-toolName>span:first-child{color:var(--dsw-alias-label-tertiary);}
+.dswb-stale{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-label-secondary));
+  border-color:currentColor;border-style:dashed;}
 .dswb-overlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;
   background:var(--dsw-alias-bg-mask-2,rgba(0,0,0,.35));}
 .dswb-dialog{width:min(440px,calc(100vw - 48px));display:flex;flex-direction:column;gap:12px;padding:18px;
@@ -874,7 +882,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ToolCard({ tool, selected, locked, global, busy, dragging, onToggle, onDragStart, onDropOn }) {
+    function ToolCard({ tool, selected, locked, global, busy, dragging, stale, onToggle, onDragStart, onDropOn }) {
       const source =
         tool.source?.kind === "mcp"
           ? tr("source.mcp", { server: tool.source.label })
@@ -893,9 +901,10 @@ window.__ModuleLoader__.load({
           "data-selected": selected ? "true" : "false",
           "data-locked": locked ? "true" : "false",
           "data-dragging": dragging ? "true" : "false",
-          draggable: busy ? "false" : "true",
+          "data-stale": stale ? "true" : "false",
+          draggable: busy || stale ? "false" : "true",
           "aria-pressed": selected ? "true" : "false",
-          title: locked ? tr("tool.locked") : tool.description || tool.name,
+          title: stale ? tr("tool.staleDesc") : locked ? tr("tool.locked") : tool.description || tool.name,
           onClick: () => {
             if (!locked && !busy) onToggle();
           },
@@ -929,9 +938,10 @@ window.__ModuleLoader__.load({
             { className: "dswb-toolName" },
             h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, tool.name),
             source === "" ? null : h("span", { className: "dswb-source" }, source),
+            stale ? h("span", { className: "dswb-source dswb-stale" }, tr("tool.stale")) : null,
             locked ? h("span", { className: "dswb-source" }, tr("tool.inGlobal")) : null,
           ),
-          h("div", { className: "dswb-toolDesc" }, tool.description || tr("tool.descriptionEmpty")),
+          h("div", { className: "dswb-toolDesc" }, stale ? tr("tool.staleDesc") : tool.description || tr("tool.descriptionEmpty")),
         ),
         h(Check),
       );
@@ -997,6 +1007,18 @@ window.__ModuleLoader__.load({
           return left.name.localeCompare(right.name);
         });
       }, [config, tools]);
+
+      /* Names the configuration still holds although no plugin registers them: an
+         uninstalled or disabled plugin. They are kept (a reinstall must restore
+         them) and listed so they can be dropped on purpose. */
+      const knownToolNames = useMemo(() => new Set(tools.map((tool) => tool.name)), [tools]);
+      const staleNames = useMemo(() => {
+        const names =
+          selectedId === "global"
+            ? (config?.global ?? [])
+            : (config?.benches.find((bench) => bench.id === selectedId)?.tools ?? []);
+        return names.filter((name) => !knownToolNames.has(name));
+      }, [config, selectedId, knownToolNames]);
 
       if (config === null) {
         return h(
@@ -1146,22 +1168,40 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "dswb-toolsBox" },
-            orderedTools.length === 0
+            orderedTools.length === 0 && staleNames.length === 0
               ? h("div", { className: "dswb-empty" }, tr("tools.empty"))
-              : orderedTools.map((tool) =>
-                  h(ToolCard, {
-                    key: tool.name,
-                    tool,
-                    selected: selectedSet.has(tool.name),
-                    locked: benchBlocksGlobal && !editingGlobal && globalTools.has(tool.name),
-                    global: editingGlobal,
-                    busy: disabled || (selectedBench === null && !editingGlobal),
-                    dragging: dragTool === tool.name,
-                    onToggle: () => toggleTool(tool.name),
-                    onDragStart: setDragTool,
-                    onDropOn: dropTool,
-                  }),
-                ),
+              : orderedTools
+                  .map((tool) =>
+                    h(ToolCard, {
+                      key: tool.name,
+                      tool,
+                      selected: selectedSet.has(tool.name),
+                      locked: benchBlocksGlobal && !editingGlobal && globalTools.has(tool.name),
+                      global: editingGlobal,
+                      busy: disabled || (selectedBench === null && !editingGlobal),
+                      dragging: dragTool === tool.name,
+                      onToggle: () => toggleTool(tool.name),
+                      onDragStart: setDragTool,
+                      onDropOn: dropTool,
+                    }),
+                  )
+                  .concat(
+                    staleNames.map((name) =>
+                      h(ToolCard, {
+                        key: name,
+                        tool: { name, description: "" },
+                        stale: true,
+                        selected: true,
+                        locked: false,
+                        global: editingGlobal,
+                        busy: disabled,
+                        dragging: false,
+                        onToggle: () => toggleTool(name),
+                        onDragStart: () => {},
+                        onDropOn: () => {},
+                      }),
+                    ),
+                  ),
           ),
         ),
         dialog === null

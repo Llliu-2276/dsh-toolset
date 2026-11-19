@@ -1,5 +1,6 @@
 import { CORE_TOOLS } from "./core.js";
 import {
+  configStamp,
   defaultConfig,
   loadConfig,
   normalizeConfig,
@@ -69,7 +70,20 @@ export class WorkbenchStore {
     this.degraded = loaded.degraded;
     this.error = loaded.error;
     this.missing = loaded.missing ?? false;
+    this.stamp = configStamp(this.file);
     return loaded;
+  }
+
+  /**
+   * Re-read the file when it changed underneath us. The store is the only
+   * writer in the normal case, but the file is a documented, hand-editable
+   * single source of truth: without this check the next UI click would persist
+   * the stale in-memory copy and silently revert the edit.
+   */
+  refresh() {
+    if (configStamp(this.file) === this.stamp) return false;
+    this.reload();
+    return true;
   }
 
   /** True when the file exists but could not be trusted; writes are refused. */
@@ -79,6 +93,7 @@ export class WorkbenchStore {
 
   /** A detached copy of the current configuration. */
   snapshot() {
+    this.refresh();
     return structuredClone(this.config);
   }
 
@@ -102,6 +117,7 @@ export class WorkbenchStore {
    * `core` never depends on configuration; `global` and `bench` are copies.
    */
   resolve(benchId) {
+    this.refresh();
     const bench = typeof benchId === "string" ? this.benchById(benchId) : undefined;
     return {
       benchId: bench ? bench.id : null,
@@ -127,12 +143,14 @@ export class WorkbenchStore {
   }
 
   assertWritable() {
+    this.refresh();
     if (this.degraded) {
       throw new Error(`工作台配置损坏，已停止写入，请先修复或删除 ${this.file}`);
     }
   }
 
   commit(next, reason) {
+    this.refresh();
     const result = normalizeConfig(next);
     if (!result.ok) {
       const error = new Error(`工作台配置不合法：${result.errors.join("；")}`);

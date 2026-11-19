@@ -1,14 +1,14 @@
 # 实施计划与实测进度
 
-> v2 · 2026-11-16（客户端 UI 落地之后更新）。设计见 `design.md`，取舍见 `DECISIONS.md`。
-> 现状：host 内核与客户端 UI 都已实现并在浏览器里目视验证过；单测 30/30、端到端 15/15。
+> v2.1 · 2026-11-19（配置热重读与「已失效」工具卡片补齐）。设计见 `design.md`，取舍见 `DECISIONS.md`。
+> 现状：host 内核与客户端 UI 都已实现并在浏览器里目视验证过；单测 72/72、端到端 15/15。
 
 ## 0. 进度总览
 
 | 阶段 | 状态 | 证据 |
 |---|---|---|
 | P0 风险验证 | 完成 | §1 四条全过；两条否定结论已写进验收口径 |
-| P1 host 内核 | 完成 | §2 的 12 个模块；`node --test` 30/30 |
+| P1 host 内核 | 完成 | §2 的 12 个模块；`node --test` 30/30（此后随用例补齐增至 72/72） |
 | P2 客户端 UI | 完成 | §4：三处插槽在 web 端渲染并完成选择/冻结/增删改的点击验证 |
 | P3 集成与验收 | 部分 | §3 端到端 15 项全过；11 条验收里 9 条全过，1 条部分（轮末收回只有单测）、1 条未端到端（子代理） |
 | P4 安装与发布 | 完成 | headless、web、desktop 三个 profile 均已用 `link:` 挂载并验证；未打包发布 |
@@ -52,10 +52,10 @@
 | `src/http.js` | `/dsh-toolset/api` 前缀路由：`GET /state`、`GET /tools` 与七个写路由；`requestRejection` 鉴权失败返回 403；写操作在 degraded 时 409 |
 | `src/index.js` | `name`/`inject`/`apply()`：装配服务、投影、目录、申请工具、命令、HTTP 路由、`agent/created`、`session/event` 挂接 |
 
-单元测试（`node --test`，71 个用例）：
+单元测试（`node --test`，72 个用例）：
 
 - `test/config.test.js`（11 个）：默认配置、读写往返、损坏文件降级、原子写与 `.bak`、版本与字段校验、名称长度、介绍长度、`toolOrder`。
-- `test/store.test.js`：创建/更新（名称与介绍）/重命名/删除、重名拒绝、超长介绍拒绝、全局与普通工作台互斥、`reorderBenches` 全量校验、`reorderTools` 去重、`setTools` 去重、`lastSelected`、`resolve()` 快照、删除后的 `deleted`。
+- `test/store.test.js`：创建/更新（名称与介绍）/重命名/删除、重名拒绝、超长介绍拒绝、全局与普通工作台互斥、`reorderBenches` 全量校验、`reorderTools` 去重、`setTools` 去重、`lastSelected`、`resolve()` 快照、删除后的 `deleted`、外部改动被 `refresh()` 重读且不被下一次写入覆盖。
 - `test/catalog.test.js`：首句截断、80 字上限、归属标签（全局/工作台/未分类）、空目录。
 - `test/projection.test.js`：未选过的会话回落到 `lastSelected`、主动选「无工作台」保持空、frozen 覆盖回落、删除后的 `deleted`。
 - `test/mask.test.js`：挂载已有会话不立即掩码、选择工作台不立即掩码、`turn/start` 才按「核心 ∪ 工作台 ∪ `request_tool`」施加、可见集为空或只剩 `request_tool` 时整体跳过（这条守的是桌面端那次 `400 INVALID_REQUEST: tools: at least one tool must have defer_loading=false`）；grant 当轮放行、`turn/end` 收回、`turn/end` 缺席时下一轮 `turn/start` 再兜一次、未知会话 grant 返回 false、子代理继承父内存态与继承 frozen 记录。
@@ -187,7 +187,7 @@ desktop 安装暴露出一个 host 侧时序 bug（已修，见 `design.md` §5.
 
 - `src/`：host 实现（12 个模块）
 - `client/client.js`：客户端 UI（三块插槽 + 设置页，手写浏览器模块）
-- `test/`：12 个测试文件，71 个用例
+- `test/`：11 个测试文件，72 个用例
 - `assets/crafting-table/`：图标素材（线条版工作台 SVG 两份 + 预览图）
 - `scripts/e2e/`：`run.mjs`、`mock-llm.mjs`、`approver.js`
 - `package.json`、`cordis.patch.yml`、`icon.svg`、`locale/{en,zh}.json`、`.gitignore`
