@@ -1,5 +1,6 @@
 import { REQUEST_TOOL } from "./core.js";
 import { scanWorkbenchEvents } from "./session.js";
+import { toolNames } from "./tool-registry.js";
 
 function disposeOf(value) {
   if (typeof value === "function") {
@@ -14,9 +15,8 @@ function disposeOf(value) {
  * the conversation's workbench, grants or turn boundaries change.
  *
  * The allow list is `CORE ∪ global ∪ bench ∪ grants`, intersected with the
- * inherited tool names (`restrictableNames`): tools registered in the agent's
- * own layer (this plugin's `request_tool`) are always visible and cannot be
- * named in a restriction.
+ * inherited tool names. The agent's own tools are always visible and
+ * cannot be named in a restriction.
  */
 export class MaskEngine {
   constructor(ctx, service, log, recorder) {
@@ -35,24 +35,30 @@ export class MaskEngine {
    * The frozen set a subagent inherits: the parent's live state when this
    * plugin saw its first turn, else the parent's frozen record from the session
    * log (a restart mid-conversation leaves no state behind).
+   *
+   * Parentage comes from the session header. `parentSession` names the direct
+   * creator, while `origin: "subagent"` separates a real subagent from a
+   * historical fork that may still carry the field. `agents.isOwnedBy` no
+   * longer exists (0.2.2-rc.5), so never walk the registry looking for a
+   * parent: that call used to throw while a second session was being created.
    */
   findInherited(agent) {
-    for (const candidate of this.ctx.agents.list()) {
-      if (candidate.id === agent.id) continue;
-      if (!this.ctx.agents.isOwnedBy(agent.id, candidate)) continue;
-      const state = this.states.get(candidate.id);
-      if (state?.started) return state;
-      const { frozen } = scanWorkbenchEvents(candidate.session.snapshotEvents());
-      if (frozen) {
-        return {
-          started: true,
-          benchId: frozen.benchId ?? null,
-          name: frozen.name ?? null,
-          core: [...(frozen.core ?? [])],
-          global: [...(frozen.global ?? [])],
-          bench: [...(frozen.bench ?? [])],
-        };
-      }
+    const { header } = agent.session;
+    if (header?.origin !== "subagent" || typeof header.parentSession !== "string") return undefined;
+    const parent = this.ctx.agents.get(header.parentSession);
+    if (parent === undefined) return undefined;
+    const state = this.states.get(parent.id);
+    if (state?.started) return state;
+    const { frozen } = scanWorkbenchEvents(parent.session.snapshotEvents());
+    if (frozen) {
+      return {
+        started: true,
+        benchId: frozen.benchId ?? null,
+        name: frozen.name ?? null,
+        core: [...(frozen.core ?? [])],
+        global: [...(frozen.global ?? [])],
+        bench: [...(frozen.bench ?? [])],
+      };
     }
     return undefined;
   }
@@ -103,7 +109,6 @@ export class MaskEngine {
     }
 
     this.states.set(agent.id, state);
-    this.captureDefinitions(agent, state);
     // Restriction is applied on `turn/start`, once the workbench resolves and
     // the agent's own view is composed. Restricting here would mask everything
     // for an agent attached to a live session (the state has no tool sets yet).
@@ -112,15 +117,13 @@ export class MaskEngine {
 
   /** Remember every visible tool definition, so the catalog survives masking. */
   captureDefinitions(agent, state) {
-    const view = this.ctx.tools.view(agent);
-    const definitions = new Map();
-    for (const [name, registration] of view.registrations) definitions.set(name, registration.definition);
+    const definitions = new Map(this.ctx.tools.getAll(agent).map((tool) => [tool.name, tool]));
     state.defs = definitions;
     return definitions;
   }
 
   allowedNames(state) {
-    const { restrictableNames } = this.ctx.tools.view(state.agent);
+    const { restrictable: restrictableNames } = toolNames(this.ctx.tools, state.agent);
     const allow = new Set();
     for (const name of state.core) if (restrictableNames.has(name)) allow.add(name);
     for (const name of state.global) if (restrictableNames.has(name)) allow.add(name);

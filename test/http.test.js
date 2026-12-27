@@ -30,16 +30,15 @@ function createService(initial) {
 const agent = { id: "session-1", session: { id: "session-1" } };
 
 function fakeCtx(extra = {}) {
-  const tools = new Map([["read", { definition: { description: "read a file" } }]]);
+  const tools = [{ name: "read", description: "read a file" }];
   const ctx = {
     connection: { requestRejection: () => undefined },
     agents: { get: (id) => (id === agent.id ? agent : undefined), list: () => [agent] },
     tools: {
-      view: () => ({
-        restrictableNames: new Set(["read", "grep", "univer_execute", "mcp__zen-status__set_status"]),
-        registrations: tools,
-        knownNames: new Set(tools.keys()),
-        visible: new Set(["read"]),
+      getAll: () => tools,
+      names: () => ({
+        restrictable: new Set(["read", "grep", "univer_execute", "mcp__zen-status__set_status"]),
+        known: new Set(["read"]),
       }),
       get: () => undefined,
     },

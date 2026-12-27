@@ -4,10 +4,14 @@ import assert from "node:assert/strict";
 import { MaskEngine } from "../src/mask.js";
 import { CORE_TOOLS, FROZEN_EVENT, REQUEST_TOOL } from "../src/core.js";
 
-function makeAgent(id, events = []) {
+function headerFor(id, extra = {}) {
+  return { version: 4, id, createdAt: 0, isSeeded: false, ...extra };
+}
+
+function makeAgent(id, events = [], header = headerFor(id)) {
   return {
     id,
-    session: { id, snapshotEvents: () => events },
+    session: { id, header, snapshotEvents: () => events },
     ctx: {
       tools: {
         restrict({ allow }) {
@@ -23,7 +27,7 @@ function fakeCtx({ restrictable = [...CORE_TOOLS, "web_search", "univer_execute"
   const agentList = [];
   const agent = {
     id: "session-1",
-    session: { snapshotEvents: () => [] },
+    session: { id: "session-1", header: headerFor("session-1"), snapshotEvents: () => [] },
     ctx: {
       tools: {
         restrict({ allow }) {
@@ -38,13 +42,10 @@ function fakeCtx({ restrictable = [...CORE_TOOLS, "web_search", "univer_execute"
     agents: {
       list: () => agentList,
       get: (id) => agentList.find((candidate) => candidate.id === id),
-      isOwnedBy: () => false,
     },
     tools: {
-      view: () => ({
-        restrictableNames: new Set(restrictable),
-        registrations: new Map(registered.map(([name, definition]) => [name, { definition }])),
-      }),
+      names: () => ({ restrictable: new Set(restrictable), known: new Set(restrictable) }),
+      getAll: () => registered.map(([name, definition]) => ({ name, ...definition })),
     },
   };
   return { ctx, agent, agentList, restrictCalls };
@@ -73,6 +74,32 @@ test("attaching to a live agent does not restrict its tools", () => {
   const engine = new MaskEngine(ctx, fakeService(), undefined, undefined);
   engine.attach(agent);
   assert.equal(restrictCalls.length, 0);
+});
+
+test("rc.2 can attach before the registry is ready and capture definitions on the first turn", () => {
+  const { ctx, agent, restrictCalls } = fakeCtx();
+  const engine = new MaskEngine(ctx, fakeService());
+  ctx.tools.getAll = () => assert.fail("not ready during agent/created");
+  const state = engine.attach(agent);
+  assert.equal(state.defs.size, 0);
+  ctx.tools.getAll = (scope) => {
+    assert.equal(scope, agent);
+    assert.equal(restrictCalls.length, 0);
+    return [{ name: "web_search", description: "Find pages." }];
+  };
+  engine.onTurnStart(agent);
+  assert.equal(state.defs.get("web_search").description, "Find pages.");
+  assert.equal(restrictCalls[0].includes("web_search"), false);
+});
+
+test("public registry fallback excludes local tools and the reserved PTC entry", () => {
+  const { ctx, agent, restrictCalls } = fakeCtx();
+  delete ctx.tools.names;
+  ctx.tools.getAll = (scope) => (scope ? ["read", "edit", "run_code"] : ["read", "run_code"])
+    .map((name) => ({ name }));
+  const engine = new MaskEngine(ctx, fakeService({ bench: { ...office, tools: ["run_code"] } }));
+  engine.onTurnStart(agent);
+  assert.deepEqual(restrictCalls, [["read"]]);
 });
 
 test("selecting a workbench before the first message does not restrict yet", () => {
@@ -141,9 +168,8 @@ test("a subagent inherits the frozen set of its parent state", () => {
   engine.attach(agent);
   engine.onTurnStart(agent);
 
-  const child = makeAgent("child-1");
+  const child = makeAgent("child-1", [], headerFor("child-1", { origin: "subagent", parentSession: agent.id }));
   agentList.push(child);
-  ctx.agents.isOwnedBy = (id, owner) => id === "child-1" && owner.id === agent.id;
   const state = engine.attach(child);
   assert.equal(state.started, true);
   assert.equal(state.inherited, true);
@@ -166,9 +192,8 @@ test("a subagent inherits the frozen record when the parent was never attached",
   };
   const parent = makeAgent("parent-2", [{ type: FROZEN_EVENT, data: frozen }]);
   agentList.push(parent);
-  const child = makeAgent("child-2");
+  const child = makeAgent("child-2", [], headerFor("child-2", { origin: "subagent", parentSession: "parent-2" }));
   agentList.push(child);
-  ctx.agents.isOwnedBy = (id, owner) => id === "child-2" && owner.id === "parent-2";
 
   const state = engine.attach(child);
   assert.equal(state.started, true);
@@ -176,6 +201,37 @@ test("a subagent inherits the frozen record when the parent was never attached",
   assert.deepEqual(state.global, ["grep"]);
   assert.deepEqual(state.bench, ["web_search"]);
   assert.deepEqual(state.core, ["read"]);
+});
+
+test("a second live agent attaches without the removed ownership API", () => {
+  const { ctx, agent, agentList, restrictCalls } = fakeCtx();
+  const engine = new MaskEngine(ctx, fakeService({ bench: office }), undefined, undefined);
+  engine.attach(agent);
+  engine.onTurnStart(agent);
+  assert.equal(typeof ctx.agents.isOwnedBy, "undefined");
+
+  const second = makeAgent("session-2");
+  agentList.push(second);
+
+  // Regression: 0.2.2-rc.5 dropped `agents.isOwnedBy`; walking the registry for
+  // a parent threw while a desktop host was creating a second session.
+  assert.doesNotThrow(() => engine.attach(second));
+  assert.equal(engine.stateFor("session-2")?.inherited, false);
+  assert.equal(restrictCalls.length, 1);
+});
+
+test("a fork that keeps parentSession is not treated as a subagent", () => {
+  const { ctx, agent, agentList } = fakeCtx();
+  const engine = new MaskEngine(ctx, fakeService({ bench: office }), undefined, undefined);
+  engine.attach(agent);
+  engine.onTurnStart(agent);
+
+  const fork = makeAgent("fork-1", [], headerFor("fork-1", { parentSession: agent.id }));
+  agentList.push(fork);
+
+  const state = engine.attach(fork);
+  assert.equal(state.inherited, false);
+  assert.equal(state.started, false);
 });
 
 test("stateFor only reports conversations this engine attached", () => {

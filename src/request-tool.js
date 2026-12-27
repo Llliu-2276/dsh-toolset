@@ -1,4 +1,5 @@
 import { REQUEST_TOOL } from "./core.js";
+import { toolNames, visibleNames } from "./tool-registry.js";
 
 const PARAMETERS = {
   type: "object",
@@ -31,12 +32,11 @@ export function registerRequestTool(ctx, { engine, log }) {
       const reason = typeof args?.reason === "string" ? args.reason.trim() : "";
       if (name === "") return "没有指定工具名。";
 
-      const view = ctx.tools.view(agent);
-      if (!view.knownNames.has(name)) {
-        return `没有名为「${name}」的工具；请只申请目录里列出的工具。`;
-      }
-      if (view.visible.has(name)) {
+      if (visibleNames(ctx.tools, agent).has(name)) {
         return `「${name}」已经可以直接调用，不需要申请。`;
+      }
+      if (!toolNames(ctx.tools, agent).restrictable.has(name)) {
+        return `没有名为「${name}」的工具；请只申请目录里列出的工具。`;
       }
 
       let outcome;

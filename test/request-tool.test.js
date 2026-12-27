@@ -15,7 +15,7 @@ function setup({ known = ["grep"], visible = [], outcome = "allowed-once", throw
         definition = def;
         return () => {};
       },
-      view: () => ({ knownNames: new Set(known), visible: new Set(visible) }),
+      getAll: (scope) => (scope ? visible : known).map((name) => ({ name })),
     },
     approval: {
       async request(request) {

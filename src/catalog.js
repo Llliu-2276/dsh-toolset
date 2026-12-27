@@ -1,4 +1,5 @@
 import { REQUEST_TOOL } from "./core.js";
+import { toolNames, visibleNames } from "./tool-registry.js";
 
 const MAX_PURPOSE = 80;
 
@@ -27,9 +28,9 @@ export function buildCatalog(ctx, service, engine, context) {
   const agent = context?.agent;
   if (!agent) return "";
   const state = engine.stateFor(agent.id);
-  const view = ctx.tools.view(agent);
-  const visible = context?.toolSet ? context.toolSet.view(context.agent) : view.visible;
-  const unavailable = [...view.knownNames].filter((name) => !visible.has(name)).sort();
+  const visible = visibleNames(ctx.tools, agent, context.toolStep);
+  const { known } = toolNames(ctx.tools, agent);
+  const unavailable = [...known].filter((name) => !visible.has(name)).sort();
   if (unavailable.length === 0) return "";
 
   const label = state?.name ? `「${state.name}」` : "无工作台";

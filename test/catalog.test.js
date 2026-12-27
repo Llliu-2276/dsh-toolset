@@ -14,10 +14,7 @@ test("firstSentence flattens and truncates", () => {
 test("catalog lists unavailable tools with purpose and owner", () => {
   const ctx = {
     tools: {
-      view: () => ({
-        knownNames: new Set(["read", "office_open", "pwsh"]),
-        visible: new Map([["read", {}]]),
-      }),
+      getAll: (scope) => (scope ? ["read"] : ["read", "office_open", "pwsh"]).map((name) => ({ name })),
       get: () => undefined,
     },
   };
@@ -43,7 +40,7 @@ test("catalog lists unavailable tools with purpose and owner", () => {
 test("catalog is empty when every tool is available", () => {
   const ctx = {
     tools: {
-      view: () => ({ knownNames: new Set(["read"]), visible: new Map([["read", {}]]) }),
+      getAll: () => [{ name: "read" }],
       get: () => undefined,
     },
   };
@@ -55,8 +52,8 @@ test("catalog is empty when every tool is available", () => {
 
 test("allow list is intersected with restrictable names", () => {
   const ctx = {
-    tools: { view: () => ({ restrictableNames: new Set(["read", "pwsh"]) }) },
-    agents: { list: () => [], isOwnedBy: () => false },
+    tools: { getAll: () => [{ name: "read" }, { name: "pwsh" }] },
+    agents: { list: () => [] },
   };
   const engine = new MaskEngine(ctx, { readOnly: false, lastSelectedId: null }, console);
   const allow = engine.allowedNames({
@@ -67,4 +64,19 @@ test("allow list is intersected with restrictable names", () => {
     grants: new Set(["grep"]),
   });
   assert.deepEqual([...allow].sort(), ["pwsh", "read"]);
+});
+
+test("catalog honors this agent's pinned toolStep declarations over later registry changes", () => {
+  const agent = { id: "s1" };
+  const known = new Set(["read", "web_search"]);
+  const tools = {
+    names: () => ({ known, restrictable: known }),
+    getAll: () => [{ name: "web_search" }],
+    get: () => undefined,
+  };
+  const catalog = (scope) => buildCatalog({ tools }, { ownerOf: () => ({ kind: "global" }) },
+    { stateFor: () => undefined }, { agent, toolStep: { agent: scope, declarations: [{ name: "read" }] } });
+  assert.match(catalog(agent), /^- web_search/m);
+  assert.doesNotMatch(catalog(agent), /^- read/m);
+  assert.match(catalog({ id: "other" }), /^- read/m);
 });

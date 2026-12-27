@@ -1,4 +1,5 @@
 import { CORE_TOOLS, REQUEST_TOOL } from "./core.js";
+import { toolNames } from "./tool-registry.js";
 
 const MAX_BODY = 64 * 1024;
 
@@ -87,17 +88,15 @@ function editorState(service) {
 function toolCatalog(ctx) {
   const names = new Map();
   for (const agent of ctx.agents.list()) {
-    const view = ctx.tools.view(agent);
-    for (const name of view.restrictableNames) {
+    for (const name of toolNames(ctx.tools, agent).restrictable) {
       if (!names.has(name)) names.set(name, "");
     }
-    for (const [name, registration] of view.registrations) {
+    for (const { name, description } of ctx.tools.getAll(agent)) {
       if (names.get(name) !== "") continue;
-      names.set(name, registration.definition?.description ?? "");
+      names.set(name, description ?? "");
     }
   }
-  const global = ctx.tools.view();
-  for (const name of global.knownNames) if (!names.has(name)) names.set(name, "");
+  for (const name of toolNames(ctx.tools).known) if (!names.has(name)) names.set(name, "");
   return [...names.entries()]
     .map(([name, description]) => ({
       name,

@@ -21,7 +21,7 @@ export const inject = ["tools", "systemPrompt", "sessionProjections", "agents", 
 export async function apply(ctx, config) {
   // Loaded here rather than at module scope so the plugin module can be
   // inspected (and unit-tested) without the host's session package installed.
-  const { appendPluginRecord } = await import("@deepseek-ai/dsh-session");
+  const { appendPluginRecord } = await import("@deepseek-ai/dsh-session-store");
   const log = ctx.logger("dsh-toolset");
   const service = new WorkbenchService(ctx, {
     file: config?.file ?? configPath(),

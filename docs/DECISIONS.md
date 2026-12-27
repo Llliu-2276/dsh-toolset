@@ -57,8 +57,8 @@
 
 ### D9 allow 列表必须先按 `restrictableNames` 过滤，且先挂预设再 restrict · 采纳
 
-- **决定**：构造 allow 时取 `(CORE ∪ global ∪ bench ∪ grants) ∩ restrictableNames`，再无条件加入 `request_tool`；在 agent 创建、预设已挂载后再施加。
-- **理由**：restrict 对未知名字抛错；`restrictableNames` 是 `tools.view(agent)` 给出的、当前作用域里可被掩码的名字集合，正好能滤掉本模式里不存在的 CORE 工具（如极简模式没有 `present`）。预设层注册的工具属于 agent 的父作用域，必须先存在才能被点名（点名是合法的，会生效）。
+- **决定**：在 `turn/start` 取 `(CORE ∪ global ∪ bench ∪ grants ∪ {request_tool}) ∩ restrictableNames`。创建会话时只挂载状态，见 D31。
+- **理由**：restrict 对未知名字抛错；DSH 0.3.0-rc.2 移除了 `tools.view(agent)`，由 `src/tool-registry.js` 读取宿主校验时使用的 `names(agent).restrictable`。若该内部方法不可用，仅使用 `getAll()` 中的全局继承工具名并排除保留项 `run_code`。
 - **代价**：allow 的构造要等注册表就绪；会话创建早期注册的工具可能与 allow 不同步（见 D10）。
 
 ### D10 改掩码一律「dispose 旧的再建新的」 · 采纳
@@ -252,6 +252,12 @@
 - **决定**：`GET /tools` 只返回注册表里活着的工具，所以配置里悬空的名字原本根本不渲染；客户端用 `staleNames = 配置里的名字 − 已知名字` 反算，追加成虚线卡片（`data-stale="true"`、`draggable=false`、点一下即移出）。
 - **理由**：设计早就承诺「UI 标已失效」，但这条承诺一直没有实现——用户既看不到自己配过的工具已经失效，也没有入口把它清掉，只能去改 JSON。插件停用（如 `plugin_manager` 关掉某个包）是日常操作，这条不是边缘情况。
 - **代价**：客户端要自己维护「已知名字」集合，`/tools` 的返回从「渲染全部」变成「渲染全部 + 反算差集」；失效名字仍留在 `toolOrder` 里，排序时按名字排在已知工具之后。
+
+### D41 子代理父子关系改读 session header · 采纳（2026-11-30）
+
+- **决定**：`MaskEngine.findInherited()` 不再遍历 `ctx.agents.list()` 调 `isOwnedBy`；改为读 `agent.session.header`，仅当 `origin === "subagent"` 且 `parentSession` 是字符串时，用 `ctx.agents.get(parentSession)` 找父级，再按「父级 live state → 父级 frozen 记录」的顺序继承。
+- **理由**：DSH 0.2.2-rc.5 删除了 `AgentRegistry.isOwnedBy`。旧代码只在「同时存在多个 live agent」时才会调到它，所以单会话 e2e 全绿，桌面里开第二个会话即崩：`gateway/internal: failed to create session: TypeError: this.ctx.agents.isOwnedBy is not a function`。header 的 `parentSession` 自 rc.1 起就有，两版都能用；`origin` 用来排除历史普通 fork（它们可能仍带 `parentSession`）。
+- **代价**：不能再从注册表反查父子；非 subagent 创建的嵌套（若宿主未来引入别的派生方式）不会自动继承，需要按 header 字段扩展。
 
 ## E. v1 决策处置
 
